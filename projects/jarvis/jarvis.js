@@ -29,19 +29,24 @@ document.addEventListener("DOMContentLoaded", () => {
     const _origFetch = window.fetch.bind(window);
     let _pinPromptPending = false;
     window.fetch = async function(input, init = {}) {
+        const opts = Object.assign({}, init);
+        const headers = new Headers(opts.headers || {});
         const pin = localStorage.getItem("jarvis_access_pin") || "";
         if (pin) {
-            init.headers = Object.assign({}, init.headers || {}, { "X-Jarvis-Pin": pin });
+            headers.set("X-Jarvis-Pin", pin);
         }
-        const res = await _origFetch(input, init);
+        opts.headers = headers;
+        const res = await _origFetch(input, opts);
         if (res.status === 401 && !_pinPromptPending) {
             _pinPromptPending = true;
             const entered = window.prompt("🔐 J.A.R.V.I.S. je chráněn PINem. Zadejte přístupový PIN:");
             _pinPromptPending = false;
             if (entered !== null && entered.trim()) {
                 localStorage.setItem("jarvis_access_pin", entered.trim());
-                init.headers = Object.assign({}, init.headers || {}, { "X-Jarvis-Pin": entered.trim() });
-                return _origFetch(input, init);
+                const retryHeaders = new Headers(opts.headers);
+                retryHeaders.set("X-Jarvis-Pin", entered.trim());
+                opts.headers = retryHeaders;
+                return _origFetch(input, opts);
             }
         }
         return res;
@@ -340,11 +345,19 @@ document.addEventListener("DOMContentLoaded", () => {
             console.warn("Speech recognition error:", event.error);
             if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
                 state.wakeMode = false;
-                if (btnWakeToggle) btnWakeToggle.innerHTML = `<span class="btn-bracket">[</span> 👂 WAKE "JARVISI": OFF <span class="btn-bracket">]</span>`;
+                if (btnWakeToggle) {
+                    btnWakeToggle.innerHTML = `<span class="btn-bracket">[</span> 👂 WAKE "JARVISI": OFF <span class="btn-bracket">]</span>`;
+                    btnWakeToggle.style.borderColor = "";
+                    btnWakeToggle.style.color = "";
+                }
                 voiceIndicator.textContent = "MIKROFON BLOKOVÁN: Povolte přístup v řádku prohlížeče (ikona zámku 🔒 u URL).";
             } else if (event.error === 'audio-capture') {
                 state.wakeMode = false;
-                if (btnWakeToggle) btnWakeToggle.innerHTML = `<span class="btn-bracket">[</span> 👂 WAKE "JARVISI": OFF <span class="btn-bracket">]</span>`;
+                if (btnWakeToggle) {
+                    btnWakeToggle.innerHTML = `<span class="btn-bracket">[</span> 👂 WAKE "JARVISI": OFF <span class="btn-bracket">]</span>`;
+                    btnWakeToggle.style.borderColor = "";
+                    btnWakeToggle.style.color = "";
+                }
                 voiceIndicator.textContent = "MIKROFON NENALEZEN: Zkontrolujte v Chromu (chrome://settings/content/microphone), že je vybraný 'Microphone Array (Realtek(R) Audio)'.";
             } else if (event.error === 'network') {
                 voiceIndicator.textContent = "CHYBA SÍTĚ ŘEČI: Prohlížeč blokuje Google Speech API (použijte Chrome nebo Edge).";
@@ -729,7 +742,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
             // BATTERY & UPTIME
             const batt = data.battery;
-            batteryStatusEl.textContent = `${batt.power_plugged ? 'SÍŤ AC' : 'BATERIE'} ${batt.percent}%`;
+            if (batt) {
+                batteryStatusEl.textContent = `${batt.power_plugged ? 'SÍŤ AC' : 'BATERIE'} ${batt.percent}%`;
+            }
             sysUptimeEl.textContent = data.uptime || "00:00:00";
 
             // Network traffic
@@ -774,7 +789,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (data.processes && data.processes.length > 0) {
                 processListEl.innerHTML = data.processes.map(p => `
                     <div class="tech-item">
-                        <span>${p.name}</span>
+                        <span>${escapeHtml(p.name)}</span>
                         <span>CPU: ${p.cpu}% | RAM: ${p.mem}%</span>
                     </div>
                 `).join("");
@@ -1178,7 +1193,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
 
-    document.querySelectorAll(".proto-btn").forEach(btn => {
+    document.querySelectorAll(".proto-btn[data-proto]").forEach(btn => {
         btn.addEventListener("click", () => {
             getAudioContext();
             const proto = btn.dataset.proto;
@@ -1277,8 +1292,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 inputHueUser.placeholder = "✓ Uloženo na serveru (ponechte prázdné)";
             }
             if (cfg.city) inputCity.value = cfg.city;
-            if (cfg.latitude) inputLat.value = cfg.latitude;
-            if (cfg.longitude) inputLon.value = cfg.longitude;
+            if (cfg.latitude !== undefined && cfg.latitude !== null) inputLat.value = cfg.latitude;
+            if (cfg.longitude !== undefined && cfg.longitude !== null) inputLon.value = cfg.longitude;
             if (cfg.email_address !== undefined && inputEmailAddress) inputEmailAddress.value = cfg.email_address;
             if (cfg.email_imap_host && inputEmailHost) inputEmailHost.value = cfg.email_imap_host;
             if (cfg.hue_bridge_ip !== undefined && inputHueIp) inputHueIp.value = cfg.hue_bridge_ip;
@@ -1312,6 +1327,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (state.backendUrl !== prevBackend) {
             await loadConfig();
             await fetchWeather();
+            await loadNotes();
+            await fetchTelemetry();
+            await syncTunnelStatus();
             configStatusMsg.className = "config-status-msg success";
             configStatusMsg.textContent = "Připojeno k backendu a konfigurace načtena!";
             configStatusMsg.style.display = "block";
@@ -1358,7 +1376,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 body: JSON.stringify(payload)
             });
             const data = await res.json();
-            if (data.status === "ok") {
+            if (res.ok && data.status === "ok") {
+                if (inputApiKey) inputApiKey.value = "";
+                if (inputEmailPassword) inputEmailPassword.value = "";
+                if (inputHueUser) inputHueUser.value = "";
+                if (inputAccessPin) inputAccessPin.value = "";
                 configStatusMsg.className = "config-status-msg success";
                 configStatusMsg.textContent = "Konfigurace byla úspěšně uložena a synchronizována!";
                 configStatusMsg.style.display = "block";
@@ -1367,6 +1389,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 await fetchWeather();
                 setTimeout(() => configModal.classList.add("hidden"), 1500);
                 appendMessage("jarvis", "Konfigurace aktualizována. Neuronové rozhraní Gemini je připraveno odpovídat na jakékoliv otázky, pane.");
+            } else {
+                configStatusMsg.className = "config-status-msg error";
+                configStatusMsg.textContent = data.error || data.message || "Chyba při ukládání konfigurace.";
+                configStatusMsg.style.display = "block";
             }
         } catch (err) {
             configStatusMsg.className = "config-status-msg error";
@@ -1577,13 +1603,30 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const btnTunnelToggle = document.getElementById("btn-tunnel-toggle");
     let tunnelRunning = false;
+    async function syncTunnelStatus() {
+        if (!btnTunnelToggle) return;
+        try {
+            const res = await fetch(apiUrl("/api/system/tunnel"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "status" })
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            tunnelRunning = !!data.running;
+            btnTunnelToggle.classList.toggle("active", tunnelRunning);
+            btnTunnelToggle.textContent = tunnelRunning ? "🌐 TUNNEL ON" : "🌐 TUNNEL";
+        } catch (e) {}
+    }
+    syncTunnelStatus();
+
     if (btnTunnelToggle) {
         btnTunnelToggle.addEventListener("click", async () => {
             getAudioContext();
             playTone(760, 'sine', 0.08, 0.08);
             const action = tunnelRunning ? "stop" : "start";
             btnTunnelToggle.disabled = true;
-            btnTunnelToggle.textContent = action === "start" ? "🌐 ..." : "🌐 ...";
+            btnTunnelToggle.textContent = "🌐 ...";
             try {
                 const res = await fetch(apiUrl("/api/system/tunnel"), {
                     method: "POST",
@@ -1594,15 +1637,19 @@ document.addEventListener("DOMContentLoaded", () => {
                 tunnelRunning = !!data.running;
                 btnTunnelToggle.classList.toggle("active", tunnelRunning);
                 btnTunnelToggle.textContent = tunnelRunning ? "🌐 TUNNEL ON" : "🌐 TUNNEL";
-                if (data.url && navigator.clipboard) {
-                    navigator.clipboard.writeText(data.url).catch(() => {});
-                    appendMessage("jarvis", `🌐 Cloudflare HTTPS tunel aktivní (zkopírováno do schránky): ${data.url}`);
+                if (data.url) {
+                    if (navigator.clipboard) {
+                        navigator.clipboard.writeText(data.url).catch(() => {});
+                        appendMessage("jarvis", `🌐 Cloudflare HTTPS tunel aktivní (zkopírováno do schránky): ${data.url}`);
+                    } else {
+                        appendMessage("jarvis", `🌐 Cloudflare HTTPS tunel aktivní: ${data.url}`);
+                    }
                 } else if (data.message) {
                     appendMessage("jarvis", data.message);
                 }
             } catch (err) {
                 appendMessage("jarvis", "Nepodařilo se ovládat Cloudflare tunel.");
-                btnTunnelToggle.textContent = "🌐 TUNNEL";
+                btnTunnelToggle.textContent = tunnelRunning ? "🌐 TUNNEL ON" : "🌐 TUNNEL";
             } finally {
                 btnTunnelToggle.disabled = false;
             }

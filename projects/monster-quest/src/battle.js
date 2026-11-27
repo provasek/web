@@ -115,7 +115,7 @@ export class BattleSystem {
       }
       this.currentLog = item.text;
       this.onLogDone = item.onDone;
-      this.waitTimer = this.game.speedMult === 2 ? 22 : 42;
+      this.waitTimer = this.game.speedMult === 2 ? 30 : 65;
       return;
     }
     this.currentLog = '';
@@ -131,7 +131,7 @@ export class BattleSystem {
 
     if (this.orbAnim) {
       this.orbAnim.timer++;
-      const step = this.game.speedMult === 2 ? 15 : 28;
+      const step = this.game.speedMult === 2 ? 20 : 40;
       if (this.orbAnim.timer % step === 0) {
         if (this.orbAnim.shakesDone < this.orbAnim.targetShakes) {
           this.orbAnim.shakesDone++;

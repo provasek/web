@@ -317,7 +317,7 @@ export class GameEngine {
     if (this.mode !== 'overworld') return;
 
     // Day/Night progression
-    if (this.state.options.dayNight && this.animTick % 4 === 0) {
+    if (this.state.options.dayNight && this.animTick % 12 === 0) {
       this.state.timeTick = (this.state.timeTick + 1) % 2400;
       const badge = document.getElementById('time-badge');
       if (badge) {
@@ -344,7 +344,7 @@ export class GameEngine {
 
     if (this.moving) {
       const running = this.keys.has('Shift') || this.keys.has('x');
-      const stepSpeed = (running ? 0.22 : 0.125) * this.speedMult;
+      const stepSpeed = (running ? 0.115 : 0.065) * this.speedMult;
       this.moveProgress += stepSpeed;
       if (this.moveProgress >= 1) {
         this.moving = false;

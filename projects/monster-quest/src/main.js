@@ -60,9 +60,22 @@ btnBezel.addEventListener('click', () => {
   btnBezel.textContent = wrapper.classList.contains('clean-mode') ? '🖥️ Čistý režim' : '🎮 Konzole';
 });
 
-// 60fps loop
-function loop() {
-  game.update();
+// Fixed 60fps logic loop (prevents 120Hz/144Hz+ monitors from running too fast)
+const FIXED_DT = 1000 / 60;
+let lastTime = 0;
+let accumulator = 0;
+
+function loop(timestamp) {
+  if (!lastTime) lastTime = timestamp;
+  const delta = Math.min(timestamp - lastTime, 100);
+  lastTime = timestamp;
+  accumulator += delta;
+
+  while (accumulator >= FIXED_DT) {
+    game.update();
+    accumulator -= FIXED_DT;
+  }
+
   game.draw();
   requestAnimationFrame(loop);
 }
